@@ -22,8 +22,17 @@
         .required-star { color: #ef4444; margin-right: 2px; }
         .optional-text { color: #94a3b8; font-size: 11px; font-weight: normal; }
         .input-field { width: 100%; padding: 14px; border-radius: 12px; border: 1px solid #cbd5e1; background: #fff; margin-bottom: 16px; font-size: 14px; outline: none; }
-        /* استایل مخصوص PDF */
         #pdf-template { background: white; padding: 30px; direction: rtl; font-family: Vazirmatn, sans-serif; }
+        #excel-print-area { display: none; }
+        @media print {
+            @page { size: A4; margin: 1cm; }
+            body * { visibility: hidden; }
+            #excel-print-area, #excel-print-area * { visibility: visible; }
+            #excel-print-area { display: block !important; position: absolute; left: 0; top: 0; width: 100%; direction: rtl; font-family: Tahoma, sans-serif; }
+            table { width: 100%; border-collapse: collapse; margin-top: 20px; }
+            th, td { border: 1px solid #000; padding: 10px; text-align: right; }
+            th { background-color: #f2f2f2 !important; width: 35%; }
+        }
     </style>
 </head>
 <body>
@@ -83,8 +92,12 @@
                 </div>
                 <span class="text-blue-600 font-bold text-sm">شروع ❮</span>
             </div>
+            
+            <button onclick="fetchAndPrintExcel()" id="printExlBtn" style="width:100%; background:#007bff; color:white; padding:15px; border-radius:30px; font-weight:bold; margin-top:10px; box-shadow: 0 4px 15px rgba(0,123,255,0.3); border:none; cursor:pointer;" class="active:scale-95 transition-transform">پرینت اطلاعات مشتری</button>
         </div>
     </div>
+
+    <div id="excel-print-area"></div>
 
     <div id="form-page" class="page bg-white min-h-screen rounded-t-[40px] p-6 shadow-2xl">
         <h2 class="text-center font-black text-xl mb-8 text-blue-900 border-b pb-4">ورود اطلاعات مشتری</h2>
@@ -191,9 +204,16 @@
             else { el.value = val; }
         }
 
+        // اصلاح دقیق چیدمان از سمت راست به چپ
         function updateShamsiDate() {
-            const options = { weekday: 'long', year: 'numeric', month: 'long', day: 'numeric' };
-            document.getElementById('shamsiDate').textContent = new Intl.DateTimeFormat('fa-IR', options).format(new Date());
+            const now = new Date();
+            const weekday = new Intl.DateTimeFormat('fa-IR', { weekday: 'long' }).format(now);
+            const day = new Intl.DateTimeFormat('fa-IR', { day: 'numeric' }).format(now);
+            const month = new Intl.DateTimeFormat('fa-IR', { month: 'long' }).format(now);
+            const year = new Intl.DateTimeFormat('fa-IR', { year: 'numeric' }).format(now);
+            
+            // ترتیب از راست: نام روز + عدد روز + نام ماه + سال
+            document.getElementById('shamsiDate').textContent = weekday + " " + day + " " + month + " " + year;
         }
         updateShamsiDate();
 
@@ -225,7 +245,6 @@
             const form = document.getElementById('infoForm');
             const fd = new FormData(form);
             finalData = Object.fromEntries(fd.entries());
-            
             let reviewHtml = "";
             for (let key in labelsMap) { 
                 let val = finalData[key] || "وارد نشده";
@@ -238,8 +257,6 @@
         async function processFinalStep() {
             const btn = document.getElementById('sendBtn');
             btn.innerHTML = "در حال پردازش..."; btn.disabled = true;
-
-            // ۱. تولید PDF
             const element = document.createElement('div');
             element.innerHTML = `
                 <div style="direction:rtl; font-family: Tahoma; padding: 40px; border: 2px solid #0d66a1;">
@@ -257,22 +274,15 @@
                         <div>محل تایید شعبه:</div>
                     </div>
                     <p style="font-size:10px; margin-top:100px; text-align:left;">تاریخ تنظیم: ${document.getElementById('shamsiDate').textContent}</p>
-                </div>
-            `;
-            
+                </div>`;
             const opt = {
-                margin: 10,
-                filename: `Form-${finalData.national_id}.pdf`,
+                margin: 10, filename: `Form-${finalData.national_id}.pdf`,
                 image: { type: 'jpeg', quality: 0.98 },
                 html2canvas: { scale: 2 },
                 jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
             };
-
             try {
-                // دانلود PDF
                 await html2pdf().set(opt).from(element).save();
-
-                // ۲. ارسال به اکسل
                 let cleanDob = finalData.dob.replace(/\//g, '');
                 const payload = {
                     "data": [{
@@ -284,19 +294,48 @@
                         "شغل": finalData.job, "آدرس محل کار": finalData.w_addr, "تلفن محل کار": finalData.w_phone
                     }]
                 };
-
                 const res = await fetch('https://sheetdb.io/api/v1/w833ye9603km1', {
                     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(payload)
                 });
-
                 if(res.ok) { 
                     alert("اطلاعات با موفقیت ثبت و فایل PDF دانلود شد."); 
                     document.getElementById('infoForm').reset(); 
                     showPage('main-page'); 
                 } else { alert("خطا در ثبت اکسل!"); }
-
             } catch (err) { alert("خطایی رخ داد!"); } 
             finally { btn.innerHTML = "تایید و دریافت نسخه PDF"; btn.disabled = false; }
+        }
+
+        async function fetchAndPrintExcel() {
+            const btn = document.getElementById('printExlBtn');
+            const originalText = btn.innerText;
+            btn.innerText = 'در حال دریافت...'; btn.disabled = true;
+            try {
+                const response = await fetch('https://sheetdb.io/api/v1/w833ye9603km1');
+                const data = await response.json();
+                if (!data || data.length < 1) { alert('داده‌ای برای چاپ یافت نشد.'); return; }
+                const lastRow = data[data.length - 1];
+                const keys = Object.keys(lastRow);
+                let html = `
+                    <div style="text-align:center;">
+                        <h2 style="margin-bottom:5px;">بانک ملی ایران</h2>
+                        <h3 style="margin-top:0;">شعبه گیل رشت - ۳۷۱۶</h3>
+                        <p>برگه اطلاعات ثبت شده در سامانه</p>
+                    </div>
+                    <hr>
+                    <table>`;
+                for (let i = 1; i < keys.length; i++) {
+                    html += `<tr><th>${keys[i]}</th><td>${lastRow[keys[i]] || '---'}</td></tr>`;
+                }
+                html += `</table>
+                    <div style="margin-top:60px; display:flex; justify-content:space-between;">
+                        <p>تاریخ چاپ: ${document.getElementById('shamsiDate').textContent}</p>
+                        <p>امضای مشتری: ............................</p>
+                    </div>`;
+                document.getElementById('excel-print-area').innerHTML = html;
+                window.print();
+            } catch (error) { alert('خطا در دریافت اطلاعات از سرور'); } 
+            finally { btn.innerText = originalText; btn.disabled = false; }
         }
 
         window.addEventListener('load', () => { setTimeout(() => { 
